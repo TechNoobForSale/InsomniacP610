@@ -1,0 +1,13 @@
+*.o
+*.ko
+*.mod.c
+*.cmd
+.tmp_versions/
+modules.order
+Module.symvers
+__pycache__/
+/tools/rambw
+/tools/ramcheck
+/tools/cpuclock
+acpm.bin
+ect.bin

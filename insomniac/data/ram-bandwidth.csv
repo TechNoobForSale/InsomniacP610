@@ -1,0 +1,9 @@
+test,cores,stock_2093,oc_2249,unit
+read,8,14.70,15.20,GB/s
+write,8,13.85,14.73,GB/s
+copy,8,6.82,7.34,GB/s
+read,4 big,10.73,11.07,GB/s
+write,4 big,11.95,12.25,GB/s
+copy,4 big,5.99,6.26,GB/s
+copy,1 big,5.03,5.19,GB/s
+delay,1 big,153.58,150.86,ns
