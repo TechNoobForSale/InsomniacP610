@@ -17,7 +17,6 @@
 #include <linux/kobject.h>
 #include <linux/ktime.h>
 #include <linux/mutex.h>
-#include <linux/perf_event.h>
 #include <linux/slab.h>
 #include <linux/sysfs.h>
 #include <linux/thermal.h>
@@ -28,7 +27,7 @@
 
 #include "cal-if/fvmap.h"
 
-#define INSOMNIAC_VERSION	"0.1"
+#define INSOMNIAC_VERSION	"0.2"
 
 static struct kobject *insomniac_kobj;
 
@@ -537,43 +536,44 @@ struct cpu_measure {
 	unsigned int set;
 };
 
-/* count this CPU's cycles for 20 ms, after 40 ms of load to speed it up */
+#define ADD_8	"add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n" \
+		"add x9, x9, #1\n add x9, x9, #1\n add x9, x9, #1\n" \
+		"add x9, x9, #1\n add x9, x9, #1\n"
+#define ADD_64	ADD_8 ADD_8 ADD_8 ADD_8 ADD_8 ADD_8 ADD_8 ADD_8
+#define ADD_256	ADD_64 ADD_64 ADD_64 ADD_64
+
+/* 1024 cycles per turn: every addition has to wait for the one before it */
+static noinline void cycle_chain(unsigned long turns)
+{
+	asm volatile("1:\n" ADD_256 ADD_256 ADD_256 ADD_256
+		"subs %0, %0, #1\n b.ne 1b\n"
+		: "+r" (turns) : : "x9", "cc");
+}
+
+/*
+ * The perf counters are refused to kernel threads by SELinux, so time a known
+ * number of cycles instead. Interruptions only make a slice slower: the
+ * fastest one counts.
+ */
 static long measure_cpu(void *arg)
 {
-	struct perf_event_attr attr = {
-		.type		= PERF_TYPE_HARDWARE,
-		.config		= PERF_COUNT_HW_CPU_CYCLES,
-		.size		= sizeof(attr),
-		.pinned		= 1,
-	};
 	struct cpu_measure *m = arg;
-	struct perf_event *event;
-	u64 c0, c1, enabled, running;
-	ktime_t t0, t1, end;
-	int cpu = smp_processor_id();
+	ktime_t t0, end;
+	s64 ns;
+	int i;
 
-	event = perf_event_create_kernel_counter(&attr, cpu, NULL, NULL, NULL);
-	if (IS_ERR(event))
-		return PTR_ERR(event);
-
-	end = ktime_add_ms(ktime_get(), 40);
+	end = ktime_add_ms(ktime_get(), 60);	/* speeds the core up */
 	while (ktime_before(ktime_get(), end))
-		cpu_relax();
+		cycle_chain(200);
 
-	c0 = perf_event_read_value(event, &enabled, &running);
-	t0 = ktime_get();
-	end = ktime_add_ms(t0, 20);
-	while (ktime_before(ktime_get(), end))
-		cpu_relax();
-	c1 = perf_event_read_value(event, &enabled, &running);
-	t1 = ktime_get();
-	m->set = cpufreq_quick_get(cpu);
-
-	perf_event_release_kernel(event);
-
-	if (c1 <= c0)
-		return -EIO;
-	m->khz = div64_u64((c1 - c0) * 1000000ULL, ktime_to_ns(ktime_sub(t1, t0)));
+	for (i = 0; i < 12; i++) {
+		t0 = ktime_get();
+		cycle_chain(4000);
+		ns = ktime_to_ns(ktime_sub(ktime_get(), t0));
+		m->khz = max_t(unsigned int, m->khz,
+				div64_u64(4000ULL * 1024 * 1000000, ns));
+	}
+	m->set = cpufreq_quick_get(smp_processor_id());
 
 	return 0;
 }
