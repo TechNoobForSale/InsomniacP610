@@ -15,10 +15,13 @@ Written down so that nobody has to make them again.
 | Testing the RAM's speed only by reading | Reading shows the smallest gain (+3.4 %). Copying shows all of it (+7.5 %) |
 | HeatGuard acting on the present temperature | The big cores rise too fast. 104 °C were reached. It has to look ahead |
 | Test files pushed right before a crash | They were gone. Run `sync` first |
+| "The GPU stops at 764 MHz, three steps below 1053, so the three added rows shifted a table" | The rows were fine, every step measured as real. hKtweaks had switched on another governor, and that one got stuck. [More](04-cpu-and-gpu.md#governors). **Read back which governor is active before looking for a bug in the table** |
+| Version 1.0.0 without a 3D test through hKtweaks | The governor bug was in it. Set everything in the app that people will use, then run a 3D test |
 | Lab scripts with big cores at 1352 MHz | The heat was fine, but the numbers were too low. The final measurements hold them at 2080 |
 
 ## Not verified
 
+* A long 3D load on the kernel's own rows 1105 to 1196. The Wild Life scores are from version 0.1.
 * The other two hidden big steps (2600, 2704) and the three hidden small ones.
 * HeatGuard's peak temperature since version 0.2.
 * Whether the power chip follows each voltage table exactly (`voltcheck.sh` is there for it).

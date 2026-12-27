@@ -63,6 +63,32 @@ If any check fails, nothing is written and the GPU keeps its stock steps.
 
 Those two fast runs were made with version 0.1, which *replaced* the 1053 step instead of adding a row. The kernel's own rows run through the same firmware routine with the same PLL values, voltages and results, see the [tests](../tests/).
 
+The real clock of the kernel's rows, from the chip's own frequency counter, with the GPU powered but idle:
+
+| Step | Measured |
+|---|---|
+| 1053 | 1052.998 |
+| 1105 | 1104.999 |
+| 1150.5 | 1150.500 |
+| 1196 | 1195.998 |
+
+### Governors
+
+The driver has six. An app can choose one by name in `/sys/kernel/gpu/gpu_governor` or by number in `/sys/devices/platform/11500000.mali/dvfs_governor`. hKtweaks writes numbers, and they are fixed in the app:
+
+| Number | hKtweaks means | LineageOS and 1.0.0 | 1.0.1 |
+|---|---|---|---|
+| 0 | Default | Default | Default |
+| 1 | Interactive | Interactive | Interactive |
+| 2 | Static | **Joint** | Static |
+| 3 | Booster | **Static** | Booster |
+| 4 | | Booster | Joint |
+| 5 | | Dynamic | Dynamic |
+
+Static also had a way to get stuck. It walks from step to step and turns around when it is *exactly* at the minimum or maximum. LineageOS sets a minimum of 764 MHz (`EXPENSIVE_RENDERING` in its `powerhint.json`) while the screen has expensive effects. If that arrives while Static is on its way down, the next step is always one below the minimum: the driver raises the clock back to 764, Static tries 683 again, and so on, at any load. Now it turns around when it is at the limit *or past it*.
+
+[`tests/governors.c`](../tests/governors.c) runs the driver's governors on a PC, with full and light load and with that minimum.
+
 ## Voltages
 
 hKtweaks reads and writes `volt_table` files. Ours go to the firmware's table directly, so there is only one truth. Limits: 200 mV below stock at most, and never above the clock's highest stock voltage. The two fast GPU steps bring their own higher maximum.
