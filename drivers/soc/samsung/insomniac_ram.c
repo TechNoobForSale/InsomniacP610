@@ -241,6 +241,7 @@ static int ram_pm(struct notifier_block *nb, unsigned long event, void *unused)
 	mutex_lock(&ram_lock);
 	if (event == PM_SUSPEND_PREPARE && (cur.m != STOCK_M || cur.lat)) {
 		asleep = cur;
+		asleep.uV = rd(TOP_VOLT);	/* an app may have changed it */
 		if (set_top(&stock)) {
 			asleep.m = 0;
 			ret = NOTIFY_BAD;
