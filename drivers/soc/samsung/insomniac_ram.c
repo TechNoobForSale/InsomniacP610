@@ -214,7 +214,8 @@ static ssize_t ram_top_store(struct kobject *kobj, struct kobj_attribute *attr,
 			return -EINVAL;
 		/* the nearest speed that the PLL can make, 4.33 MHz apart */
 		t.m = clamp_t(u32, (mhz * 6 + 13) / 26, STOCK_M, MAX_M);
-		t.uV = rounddown(volt, VOLT_STEP);
+		/* nearest step, so that 812 means 812.5 mV */
+		t.uV = rounddown(volt + VOLT_STEP / 2, VOLT_STEP);
 	}
 
 	mutex_lock(&ram_lock);
