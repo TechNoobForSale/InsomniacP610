@@ -16,6 +16,7 @@ Written down so that nobody has to make them again.
 | HeatGuard acting on the present temperature | The big cores rise too fast. 104 °C were reached. It has to look ahead |
 | Test files pushed right before a crash | They were gone. Run `sync` first |
 | "The GPU stops at 764 MHz, three steps below 1053, so the three added rows shifted a table" | The rows were fine, every step measured as real. hKtweaks had switched on another governor, and that one got stuck. [More](04-cpu-and-gpu.md#governors). **Read back which governor is active before looking for a bug in the table** |
+| "It froze on restart, so a voltage is too low" | The log showed a clean shutdown and then an endless loop in the CPU driver. [More](04-cpu-and-gpu.md#restart-and-sleep-with-a-raised-minimum). **Read `last_kmsg` first** |
 | Version 1.0.0 without a 3D test through hKtweaks | The governor bug was in it. Set everything in the app that people will use, then run a 3D test |
 | Lab scripts with big cores at 1352 MHz | The heat was fine, but the numbers were too low. The final measurements hold them at 2080 |
 

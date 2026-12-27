@@ -33,7 +33,8 @@ If it doesn't boot: hold **Volume Down + Power** until the screen goes black, th
 ## CPU and GPU: hKtweaks
 
 * Raise the maximum clocks in the CPU and GPU sections. The GPU steps above 1053 are 1105, 1150 and 1196 MHz.
-* GPU governor: **Booster** and **Interactive** follow the load. **Static** ignores it and walks up and down through the steps, so it is only good for tests. In version 1.0.0, hKtweaks' Booster switched on Static, and the GPU could stay at 764 MHz. Use 1.0.1.
+* GPU governor: **Booster** and **Interactive** follow the load. **Static** ignores it and walks up and down through the steps, so it is only good for tests. In version 1.0.0, hKtweaks' Booster switched on Static, and the GPU could stay at 764 MHz. Fixed since 1.0.1.
+* **Minimum CPU clock locked to the maximum, or the performance governor:** before version 1.0.2, the tablet froze for about 20 seconds at every restart with these settings, and sleep has the same code. Lower the minimum before you restart to flash 1.0.2.
 * 764 MHz in light use is normal: LineageOS asks for at least that during expensive screen effects. Look at the clock while a 3D test runs.
 * Voltages: every speed can be changed on its own, in steps of 6.25 mV, down to 200 mV below stock.
 * **Leave "apply on boot" off until your settings have proven themselves.** Without it, a restart undoes everything.

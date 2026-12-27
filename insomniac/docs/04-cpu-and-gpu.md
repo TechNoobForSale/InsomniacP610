@@ -21,6 +21,10 @@ Measured with [`cpuclock`](../tools/cpuclock.c), which counts work of known leng
 
 The missing 0.4 to 0.7 % are interrupts and other work on the core.
 
+## Restart and sleep with a raised minimum
+
+Before a restart or deep sleep, `__exynos_cpufreq_suspend()` waits in a loop until the clusters have come down to a low speed. Samsung's loop has no end. With the performance governor or a minimum above that speed, the request is ignored and the tablet hangs until the watchdog restarts it, with "Hardlockup" in `/proc/last_kmsg`. Since 1.0.2, the driver lowers the clock past both, gives up after ten tries, and goes back to the old speed after sleep. The loop is in the original driver, so other Exynos devices with this file (`exynos-acme.c`) are worth a look.
+
 ## GPU: three new steps
 
 There are no hidden steps here. The fastest row of the table is Samsung's 1053 MHz. The clock generator goes to 1200 MHz according to Samsung's own PLL limits, in steps of 6.5 MHz.
@@ -76,7 +80,7 @@ The real clock of the kernel's rows, from the chip's own frequency counter, with
 
 The driver has six. An app can choose one by name in `/sys/kernel/gpu/gpu_governor` or by number in `/sys/devices/platform/11500000.mali/dvfs_governor`. hKtweaks writes numbers, and they are fixed in the app:
 
-| Number | hKtweaks means | LineageOS and 1.0.0 | 1.0.1 |
+| Number | hKtweaks means | LineageOS and 1.0.0 | since 1.0.1 |
 |---|---|---|---|
 | 0 | Default | Default | Default |
 | 1 | Interactive | Interactive | Interactive |

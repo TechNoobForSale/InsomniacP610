@@ -2,7 +2,7 @@
 
 **Kernel for the Samsung Galaxy Tab S6 Lite 2020 (SM-P610, Exynos 9611) with a real CPU, GPU and RAM overclock, voltage control and a 100 °C heat guard. With everything needed to port it to other Exynos 9610 and 9611 devices.**
 
-| | Stock | Insomniac 1.0.1 | Measured |
+| | Stock | Insomniac 1.0.2 | Measured |
 |---|---|---|---|
 | **RAM** (LPDDR4X) | 2093 MHz | **2249 MHz** | copy +7.5 %, write +6.3 %, read +3.4 %, about 81 GB checked at each step without an error |
 | **GPU** (Mali-G72 MP3) | 1053 MHz | **1105, 1150 and 1196 MHz** | all three real within 0.01 %. 3DMark Wild Life 901 → 982 → 1008 (+11.9 %) |
