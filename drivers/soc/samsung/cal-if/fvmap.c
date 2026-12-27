@@ -625,6 +625,12 @@ static int fvmap_extend(unsigned int id, const struct fvmap_extra *extra, int nu
 		goto err;
 	}
 
+	/* the PLL's fields are where they are expected? */
+	if (pll->m_shift != 16 || pll->m_width != 10 || pll->p_shift != 8 ||
+	    pll->s_shift != 0 || pll->s_width != 3) {
+		lv = -EOPNOTSUPP;
+		goto err;
+	}
 	mask = (BIT(pll->m_width) - 1) << pll->m_shift |
 	       (BIT(pll->s_width) - 1) << pll->s_shift;
 	lv = fvmap_sram_extend(sram_fvmap_base, idx, extra, num, mask, pll->m_shift);
