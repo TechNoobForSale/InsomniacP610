@@ -6,7 +6,11 @@
  * voltage and the controller's timings of a RAM speed in its SRAM on every
  * switch. Writing /sys/kernel/insomniac/ram_top replaces them for the fastest
  * speed, while the RAM runs at a slower one. The rest of the system goes on
- * calling that speed 2093000. The RAM starts at stock after every boot.
+ * calling that speed 2093000.
+ *
+ * The RAM always starts at stock. BOOT_WAIT seconds later the kernel sets the
+ * speed in /sys/kernel/insomniac/ram_boot, but not when the last run ended in a
+ * crash: then the RAM stays at stock until the next ordinary restart.
  *
  * The register that tells the PHY its speed stays at 2093 MHz: the PHY's
  * training belongs to that number, and any other one hangs the memory.
@@ -19,8 +23,10 @@
 #include <linux/kobject.h>
 #include <linux/mutex.h>
 #include <linux/pm_qos.h>
+#include <linux/sec_debug.h>
 #include <linux/suspend.h>
 #include <linux/sysfs.h>
+#include <linux/workqueue.h>
 #include <dt-bindings/clock/exynos9610.h>
 #include <soc/samsung/insomniac.h>
 
@@ -46,6 +52,11 @@
 #define MIN_UV		700000
 #define MAX_UV		850000
 #define VOLT_STEP	6250
+
+/* set after the boot; every step up to here ran clean at this voltage */
+#define BOOT_M		519		/* 2249 MHz */
+#define BOOT_UV		831250
+#define BOOT_WAIT	90		/* s after the kernel's start */
 
 /*
  * Controller timings of the fastest speed. The formulas were recovered from
@@ -103,6 +114,8 @@ struct ram_top {
 static void __iomem *sram;
 static u32 stock_uV;
 static struct ram_top cur, asleep;
+static struct ram_top boot = { BOOT_M, 0, BOOT_UV };
+static bool sleeping;		/* between the notifications of a deep sleep */
 static DEFINE_MUTEX(ram_lock);
 static struct pm_qos_request qos_max;
 
@@ -195,31 +208,134 @@ static ssize_t ram_top_show(struct kobject *kobj, struct kobj_attribute *attr,
 }
 
 /* "<MHz> <mV> [extra latency]" or "stock"; kHz and uV work as well */
+static int parse_top(const char *buf, struct ram_top *t)
+{
+	u32 mhz, volt;
+
+	t->m = STOCK_M;
+	t->lat = 0;
+	t->uV = stock_uV;
+	if (sysfs_streq(buf, "stock"))
+		return 0;
+
+	if (sscanf(buf, "%u %u %u", &mhz, &volt, &t->lat) < 2)
+		return -EINVAL;
+	if (mhz > 100000)
+		mhz /= 1000;
+	if (volt < 10000)
+		volt *= 1000;
+	if (mhz < STOCK_KHZ / 1000 || mhz > MAX_KHZ / 1000 || t->lat > 4 ||
+	    volt < MIN_UV || volt > MAX_UV)
+		return -EINVAL;
+	/* the nearest speed that the PLL can make, 4.33 MHz apart */
+	t->m = clamp_t(u32, (mhz * 6 + 13) / 26, STOCK_M, MAX_M);
+	/* nearest step, so that 812 means 812.5 mV */
+	t->uV = rounddown(volt + VOLT_STEP / 2, VOLT_STEP);
+
+	return 0;
+}
+
+/************************************************************************
+ *			The speed after the boot			*
+ ************************************************************************/
+static enum { BOOT_WAITS, BOOT_DONE, BOOT_FAILED, BOOT_CRASHED, BOOT_OFF } boot_state;
+static const char * const boot_text[] = {
+	"waiting", "applied", "failed", "skipped, the last run crashed",
+	"not used, ram_top was written",
+};
+static int boot_tries;
+
+static void boot_fn(struct work_struct *work);
+static DECLARE_DELAYED_WORK(boot_work, boot_fn);
+
+static void boot_fn(struct work_struct *work)
+{
+	int ret = -EBUSY;
+
+	mutex_lock(&ram_lock);
+	if (boot_state != BOOT_WAITS)
+		goto out;
+	if (!sleeping)
+		ret = set_top(&boot);
+	if (ret == -EBUSY && ++boot_tries < 10) {
+		schedule_delayed_work(&boot_work, 10 * HZ);
+		goto out;
+	}
+	boot_state = ret ? BOOT_FAILED : BOOT_DONE;
+	pr_info("insomniac: RAM after the boot: %u kHz %u uV: %d\n",
+		M_KHZ(boot.m), boot.uV, ret);
+out:
+	mutex_unlock(&ram_lock);
+}
+
+/* did the last run end by itself: panic, watchdog, held keys, lost power? */
+static bool __init last_run_crashed(void)
+{
+	switch (reset_reason) {
+	case RR_S:
+	case RR_W:
+	case RR_D:
+	case RR_K:
+	case RR_M:
+	case RR_P:
+	case RR_T:
+		return true;
+	}
+
+	return false;
+}
+
+static ssize_t ram_boot_show(struct kobject *kobj, struct kobj_attribute *attr,
+				char *buf)
+{
+	ssize_t len;
+
+	mutex_lock(&ram_lock);
+	len = scnprintf(buf, PAGE_SIZE, "%u kHz %u uV +%u, %d s after the start: %s (last reset %u)\n",
+		boot.m == STOCK_M ? STOCK_KHZ : M_KHZ(boot.m), boot.uV, boot.lat,
+		BOOT_WAIT, boot_text[boot_state], reset_reason);
+	mutex_unlock(&ram_lock);
+
+	return len;
+}
+
+/* takes the same words as ram_top; a later write is carried out at once */
+static ssize_t ram_boot_store(struct kobject *kobj, struct kobj_attribute *attr,
+				const char *buf, size_t count)
+{
+	struct ram_top t;
+	int ret = parse_top(buf, &t);
+
+	if (ret)
+		return ret;
+
+	mutex_lock(&ram_lock);
+	boot = t;
+	if (boot_state == BOOT_DONE || boot_state == BOOT_FAILED) {
+		boot_state = BOOT_WAITS;
+		boot_tries = 0;
+		schedule_delayed_work(&boot_work, 0);
+	}
+	mutex_unlock(&ram_lock);
+
+	return count;
+}
+
+static struct kobj_attribute ram_boot_attr = __ATTR_RW(ram_boot);
+
 static ssize_t ram_top_store(struct kobject *kobj, struct kobj_attribute *attr,
 				const char *buf, size_t count)
 {
-	struct ram_top t = { STOCK_M, 0, stock_uV };
-	u32 mhz, volt;
-	int ret;
+	struct ram_top t;
+	int ret = parse_top(buf, &t);
 
-	if (!sysfs_streq(buf, "stock")) {
-		if (sscanf(buf, "%u %u %u", &mhz, &volt, &t.lat) < 2)
-			return -EINVAL;
-		if (mhz > 100000)
-			mhz /= 1000;
-		if (volt < 10000)
-			volt *= 1000;
-		if (mhz < STOCK_KHZ / 1000 || mhz > MAX_KHZ / 1000 || t.lat > 4 ||
-		    volt < MIN_UV || volt > MAX_UV)
-			return -EINVAL;
-		/* the nearest speed that the PLL can make, 4.33 MHz apart */
-		t.m = clamp_t(u32, (mhz * 6 + 13) / 26, STOCK_M, MAX_M);
-		/* nearest step, so that 812 means 812.5 mV */
-		t.uV = rounddown(volt + VOLT_STEP / 2, VOLT_STEP);
-	}
+	if (ret)
+		return ret;
 
 	mutex_lock(&ram_lock);
-	ret = set_top(&t);
+	if (boot_state == BOOT_WAITS)
+		boot_state = BOOT_OFF;
+	ret = sleeping ? -EBUSY : set_top(&t);
 	mutex_unlock(&ram_lock);
 	pr_info("insomniac: RAM top %u kHz %u uV +%u: %d\n",
 		t.m == STOCK_M ? STOCK_KHZ : M_KHZ(t.m), t.uV, t.lat, ret);
@@ -239,6 +355,11 @@ static int ram_pm(struct notifier_block *nb, unsigned long event, void *unused)
 	int ret = NOTIFY_OK;
 
 	mutex_lock(&ram_lock);
+	if (event == PM_SUSPEND_PREPARE)
+		sleeping = true;
+	else if (event == PM_POST_SUSPEND)
+		sleeping = false;
+
 	if (event == PM_SUSPEND_PREPARE && (cur.m != STOCK_M || cur.lat)) {
 		asleep = cur;
 		asleep.uV = rd(TOP_VOLT);	/* an app may have changed it */
@@ -279,5 +400,11 @@ int __init insomniac_ram_init(struct kobject *kobj)
 				PM_QOS_BUS_THROUGHPUT_MAX_DEFAULT_VALUE);
 	register_pm_notifier(&ram_pm_nb);
 
-	return sysfs_create_file(kobj, &ram_top_attr.attr);
+	if (last_run_crashed())
+		boot_state = BOOT_CRASHED;
+	else
+		schedule_delayed_work(&boot_work, BOOT_WAIT * HZ);
+
+	return sysfs_create_file(kobj, &ram_top_attr.attr) ?:
+		sysfs_create_file(kobj, &ram_boot_attr.attr);
 }
