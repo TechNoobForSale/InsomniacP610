@@ -254,7 +254,7 @@ static ssize_t margin_store(struct kobject *kobj, struct kobj_attribute *attr,
 #define HEAT_LIMIT_MAX		103		/* Samsung's limits start at 104 */
 #define HEAT_RELEASE		3		/* C below the limit */
 #define HEAT_HISTORY		8
-#define HEAT_TREND		3		/* checks to look back */
+#define HEAT_AHEAD		150		/* ms to look ahead */
 
 struct heat_unit {
 	const char *zone;
@@ -263,9 +263,10 @@ struct heat_unit {
 	struct thermal_zone_device *tz;
 	int temp;				/* C */
 	int max_temp;
-	int before[HEAT_TREND];			/* the checks before this one */
 	unsigned int cap;			/* kHz, 0: no limit */
-	unsigned int recent[HEAT_HISTORY];	/* speeds seen lately */
+	unsigned int recent[HEAT_HISTORY];	/* speeds, temperatures and */
+	int before[HEAT_HISTORY];		/* times of the last checks */
+	ktime_t when[HEAT_HISTORY];
 	unsigned int steps;			/* steps taken down so far */
 	ktime_t changed;
 };
@@ -372,11 +373,36 @@ out:
 		cpufreq_cpu_put(policy);
 }
 
+/*
+ * The temperature that is coming: goes on rising as it did over the last
+ * 80 ms or more. The big cores can gain 20 C in a fraction of a second, so
+ * acting on the present temperature alone shoots past the limit.
+ */
+static int heat_ahead(struct heat_unit *u, int temp, ktime_t now)
+{
+	int i, slot;
+	s64 ms;
+
+	for (i = 1; i < HEAT_HISTORY; i++) {
+		slot = (heat_tick - i) % HEAT_HISTORY;
+		ms = ktime_ms_delta(now, u->when[slot]);
+		if (ms < 80)
+			continue;
+		if (ms > 2000 || temp <= u->before[slot])
+			break;
+		return temp + min_t(int, 20, (temp - u->before[slot]) *
+					HEAT_AHEAD / (int)ms);
+	}
+
+	return temp;
+}
+
 static void heat_check(struct heat_unit *u)
 {
 	struct cpufreq_policy *policy;
 	unsigned int cur = 0;
-	int temp, rise, limit = READ_ONCE(heat_limit);
+	int temp, ahead, limit = READ_ONCE(heat_limit);
+	ktime_t now;
 	s64 since;
 
 	if (IS_ERR_OR_NULL(u->tz)) {
@@ -390,15 +416,12 @@ static void heat_check(struct heat_unit *u)
 	u->temp = temp / 1000;
 	u->max_temp = max(u->max_temp, u->temp);
 
-	/*
-	 * Close to the limit and rising fast: act on the temperature that is
-	 * coming, or it shoots past the limit before the first steps help.
-	 */
+	now = ktime_get();
 	temp = u->temp;
-	rise = temp - u->before[heat_tick % HEAT_TREND];
-	u->before[heat_tick % HEAT_TREND] = temp;
-	if (temp >= limit - 10 && rise >= 4)
-		temp += rise;
+	/* only near the limit: a short peak far below it is nobody's business */
+	ahead = temp >= limit - 12 ? heat_ahead(u, temp, now) : temp;
+	u->before[heat_tick % HEAT_HISTORY] = temp;
+	u->when[heat_tick % HEAT_HISTORY] = now;
 
 	if (u->cpu >= 0) {
 		policy = cpufreq_cpu_get(u->cpu);
@@ -411,13 +434,12 @@ static void heat_check(struct heat_unit *u)
 	}
 	u->recent[heat_tick % HEAT_HISTORY] = cur;
 
-	since = ktime_ms_delta(ktime_get(), u->changed);
+	since = ktime_ms_delta(now, u->changed);
 
-	if (temp >= limit + 4)
-		heat_step(u, -1, 2);
-	else if (temp >= limit && since >= 100)
-		heat_step(u, -1, 1);
-	else if (u->cap && temp <= limit - HEAT_RELEASE && since >= 500)
+	/* one step for every 3 C that it is, or will be, too hot */
+	if (ahead >= limit && (since >= 80 || temp >= limit + 2))
+		heat_step(u, -1, min(4, 1 + (ahead - limit) / 3));
+	else if (u->cap && ahead <= limit - HEAT_RELEASE && since >= 500)
 		heat_step(u, 1, 1);
 }
 
@@ -431,12 +453,12 @@ static void heat_work_fn(struct work_struct *work)
 		hot = max(hot, heat_units[i].temp + HEAT_LIMIT - heat_limit);
 	}
 
-	if (hot >= 88)
-		delay = 50;
-	else if (hot >= 75)
-		delay = 100;
+	if (hot >= 80)
+		delay = 20;
 	else if (hot >= 60)
-		delay = 300;
+		delay = 40;
+	else if (hot >= 50)
+		delay = 200;
 	else
 		delay = 1000;
 
@@ -610,7 +632,7 @@ static ssize_t clocks_show(struct kobject *kobj, struct kobj_attribute *attr,
 
 	len += scnprintf(buf + len, PAGE_SIZE - len, "mif set %lu pll %u kHz\n",
 			cal_dfs_cached_get_rate(ACPM_DVFS_MIF),
-			fvmap_read_pll(ACPM_DVFS_MIF));
+			fvmap_read_pll(ACPM_DVFS_MIF) / 2);	/* the RAM halves it */
 
 	return len;
 }

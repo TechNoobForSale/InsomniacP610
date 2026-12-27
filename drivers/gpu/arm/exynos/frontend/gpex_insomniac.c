@@ -27,6 +27,8 @@
 #include "gpex_clock_internal.h"
 #include "gpex_dvfs_internal.h"
 
+#define GPU_STOCK_MAX	1053000
+
 static struct _clock_info *clk_info;
 
 static ssize_t show_volt_table(char *buf)
@@ -128,7 +130,11 @@ int insomniac_gpu_replace_top(unsigned int khz, unsigned int uV)
 
 	old = clk_info->table[0].clock;
 
-	ret = gpex_clock_lock_clock(GPU_CLOCK_MAX_LOCK, HEATGUARD_LOCK,
+	if (khz <= clk_info->table[1].clock)
+		return -EINVAL;
+
+	/* a lock of its own: HeatGuard's has to survive this */
+	ret = gpex_clock_lock_clock(GPU_CLOCK_MAX_LOCK, GPU_TOP_LOCK,
 				    clk_info->table[1].clock);
 	if (ret)
 		return -EINVAL;
@@ -165,15 +171,32 @@ int insomniac_gpu_replace_top(unsigned int khz, unsigned int uV)
 	gpu_cooling_replace_top(rate);
 out:
 	gpex_clock_mutex_unlock();
-	gpex_clock_lock_clock(GPU_CLOCK_MAX_UNLOCK, HEATGUARD_LOCK, 0);
+	gpex_clock_lock_clock(GPU_CLOCK_MAX_UNLOCK, GPU_TOP_LOCK, 0);
 	pr_info("insomniac: GPU top level %u -> %u kHz (asked for %u), %u uV: %d\n",
 		old, rate, khz, uV, ret);
 
 	return ret;
 }
 
+/*
+ * The GPU starts with its stock limit. The limit is the user's own one
+ * (gpu_max_clock, dvfs_max_lock), so any kernel manager can raise it.
+ */
+static void start_at_stock(void)
+{
+	int stock = GPU_STOCK_MAX;
+
+	if (gpex_clock_get_table_idx(stock) <= 0)
+		return;
+
+	clk_info->user_max_lock_input = stock;
+	clk_info->user_max_lock[SYSFS_LOCK] = stock;
+	clk_info->max_lock = stock;
+}
+
 void gpex_insomniac_init(struct _clock_info *info)
 {
 	clk_info = info;
+	start_at_stock();
 	GPEX_UTILS_SYSFS_DEVICE_FILE_ADD(volt_table, show_volt_table, set_volt_table);
 }

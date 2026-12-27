@@ -23,6 +23,8 @@
 #include <linux/sysfs.h>
 #include <linux/slab.h>
 
+#include <soc/samsung/cal-if.h>
+
 #include <gpex_utils.h>
 #include <gpexbe_devicetree.h>
 
@@ -106,6 +108,50 @@ static int read_interactive_info_array(void)
 	return 0;
 }
 
+/*
+ * Insomniac: speeds that the power firmware's table has above the fastest one
+ * of the device tree (see fvmap_extend()). They get that one's RAM and CPU
+ * requests. The GPU goes up when it is busy for more than 97 % of the time,
+ * and comes back when a lower speed would do.
+ */
+static int add_faster_clocks(void)
+{
+	int rows = dt_info.gpu_dvfs_table_size.row;
+	struct _dt_clock_item *table;
+	unsigned long rates[48];
+	int i, num, extra = 0;
+
+	num = cal_dfs_get_lv_num(dt_info.g3d_cmu_cal_id);
+	if (num <= rows || num > ARRAY_SIZE(rates))
+		return 0;
+	if (cal_dfs_get_rate_table(dt_info.g3d_cmu_cal_id, rates) != num)
+		return 0;
+	while (extra < num && rates[extra] > clock_table[0].clock)
+		extra++;
+	if (!extra || extra == num || rates[extra] != clock_table[0].clock)
+		return 0;
+
+	table = kcalloc(rows + extra, sizeof(*table), GFP_KERNEL);
+	if (!table)
+		return -ENOMEM;
+
+	memcpy(table + extra, clock_table, rows * sizeof(*table));
+	for (i = 0; i < extra; i++) {
+		table[i] = clock_table[0];
+		table[i].clock = rates[i];
+		table[i].min_threshold = 90;
+		table[i].max_threshold = i ? 97 : 100;
+	}
+	table[extra].max_threshold = 97;
+
+	kfree(clock_table);
+	clock_table = table;
+	dt_info.gpu_dvfs_table_size.row = rows + extra;
+	dt_info.gpu_max_clock = rates[0];
+
+	return extra;
+}
+
 static int build_clk_table(void)
 {
 	int array_size = dt_info.gpu_dvfs_table_size.row * dt_info.gpu_dvfs_table_size.col;
@@ -170,7 +216,7 @@ static int build_clk_table(void)
 
 	kfree(raw_table);
 
-	return 0;
+	return add_faster_clocks();
 }
 
 static int build_cl_pmqos_table(void)

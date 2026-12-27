@@ -1533,6 +1533,14 @@ static int selinux_genfs_get_sid(struct dentry *dentry,
 				path++;
 			}
 		}
+		/*
+		 * Insomniac: the GPU's speed and load get the label that the
+		 * GPU's memory use has, so apps (overlays) may read them.
+		 */
+		if (!strcmp(sb->s_type->name, "sysfs") &&
+		    (!strcmp(path, "/kernel/gpu/gpu_clock") ||
+		     !strcmp(path, "/kernel/gpu/gpu_busy")))
+			path = strcpy(buffer, "/devices/platform/11500000.mali/total_gpu_mem");
 		rc = security_genfs_sid(&selinux_state, sb->s_type->name,
 					path, tclass, sid);
 	}

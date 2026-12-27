@@ -5,6 +5,7 @@
 #include <linux/debugfs.h>
 #include <linux/uaccess.h>
 #include <linux/mutex.h>
+#include <dt-bindings/clock/exynos9610.h>
 #include <soc/samsung/cal-if.h>
 
 #include "fvmap.h"
@@ -450,6 +451,225 @@ int fvmap_set_top_level(unsigned int id, unsigned int *rate, unsigned int uV)
 		sram_read(word) == pms) ? 0 : -EIO;
 }
 
+/*
+ * Extra speeds above the fastest one of a clock that is made by a PLL alone
+ * (the GPU). The firmware's tables have no room for more rows, so a longer
+ * copy goes into a part of the SRAM that the firmware leaves empty, and the
+ * clock's header is pointed at it. The firmware reads the header on every
+ * switch and searches the row by its rate, so nothing else has to know.
+ *
+ * SRAM offsets from the start of the table: the RAM timings end at 0x15a4 and
+ * the saved RAM training starts at 0x1800.
+ */
+#define FVMAP_SPARE		0x15c0
+#define FVMAP_SPARE_END		0x1800
+#define FVMAP_MAX_LV		20
+
+struct fvmap_extra {
+	u32 rate;		/* kHz, fastest first */
+	u32 volt;		/* uV */
+	u32 mdiv;		/* the divider P stays, S is 0 */
+};
+
+static const struct fvmap_extra gpu_extra[] = {
+	{ 1196000, 1093750, 184 },
+	{ 1150500, 1043750, 177 },
+	{ 1105000, 1000000, 170 },
+};
+
+/* insomniac-sram-begin (this part is also built against a copy of the SRAM) */
+static int fvmap_sram_extend(void __iomem *sram, int idx,
+			     const struct fvmap_extra *extra, int num,
+			     u32 pms_mask, u32 m_shift)
+{
+	void __iomem *hdr = sram + idx * sizeof(struct fvmap_header);
+	u32 h[6], old[6], area[(FVMAP_SPARE_END - FVMAP_SPARE) / 4];
+	u32 *pll, *rows;
+	u8 *tab;
+	int lv, npms, size, i, o_mem, o_pll, o_rv, o_tab;
+
+	for (i = 0; i < 6; i++)
+		h[i] = old[i] = sram_read(hdr + 4 * i);
+
+	/* one member, and that is a PLL: no muxes, dividers or gates */
+	lv = (h[0] >> 8) & 0xff;
+	if ((h[0] >> 16) != 0x0101 || (h[1] & 0xffff) || (h[2] & 0xff00) ||
+	    lv < 3 || lv + num > FVMAP_MAX_LV || (h[2] & 0xff) >= lv)
+		return -EOPNOTSUPP;
+
+	o_mem = h[4] >> 16;
+	o_rv = h[5] & 0xffff;
+	o_tab = h[5] >> 16;
+	if ((o_mem | o_rv | o_tab) & 3 || o_mem >= FVMAP_SPARE ||
+	    o_rv >= FVMAP_SPARE || o_tab >= FVMAP_SPARE)
+		return -EOPNOTSUPP;
+	o_pll = sram_read(sram + o_mem) & 0xffff;
+	if ((o_pll & 3) || o_pll >= FVMAP_SPARE)
+		return -EOPNOTSUPP;
+	npms = sram_read(sram + o_pll + 4) >> 16;
+	if (npms < 3 || npms + num > FVMAP_MAX_LV)
+		return -EOPNOTSUPP;
+
+	/* member list, PLL, rates with voltages, PLL setting of each level */
+	memset(area, 0, sizeof(area));
+	area[0] = FVMAP_SPARE + 4;
+	pll = area + 1;
+	pll[0] = sram_read(sram + o_pll);
+	pll[1] = (sram_read(sram + o_pll + 4) & 0xffff) | (npms + num) << 16;
+	for (i = 0; i < npms; i++)
+		pll[2 + i] = sram_read(sram + o_pll + 8 + 4 * i);
+	for (i = 0; i < num; i++)
+		pll[2 + npms + i] = (pll[2] & ~pms_mask) | extra[i].mdiv << m_shift;
+
+	rows = pll + 2 + npms + num;
+	for (i = 0; i < num; i++) {
+		rows[2 * i] = extra[i].rate;
+		rows[2 * i + 1] = extra[i].volt;
+	}
+	for (i = 0; i < 2 * lv; i++)
+		rows[2 * num + i] = sram_read(sram + o_rv + 4 * i);
+	if (rows[2 * num] >= extra[num - 1].rate)
+		return -EOPNOTSUPP;
+
+	tab = (u8 *)(rows + 2 * (lv + num));
+	for (i = 0; i < num; i++)
+		tab[i] = npms + i;
+	for (i = 0; i < lv; i++) {
+		tab[num + i] = sram_read(sram + o_tab + (i & ~3)) >> 8 * (i & 3);
+		if (tab[num + i] >= npms)
+			return -EOPNOTSUPP;
+	}
+
+	size = DIV_ROUND_UP((tab + lv + num) - (u8 *)area, 4);
+	if (size > ARRAY_SIZE(area))
+		return -ENOSPC;
+
+	for (i = 0; i < ARRAY_SIZE(area); i++)
+		if (sram_read(sram + FVMAP_SPARE + 4 * i))
+			return -EBUSY;
+	for (i = 0; i < size; i++)
+		sram_write(area[i], sram + FVMAP_SPARE + 4 * i);
+	for (i = 0; i < size; i++)
+		if (sram_read(sram + FVMAP_SPARE + 4 * i) != area[i])
+			return -EIO;
+
+	/*
+	 * Now the header, in an order that is valid after each write: the new
+	 * PLL list starts with the old one, and a search never gets to the
+	 * rows after the slowest one.
+	 */
+	h[4] = (h[4] & 0xffff) | FVMAP_SPARE << 16;
+	h[0] = (h[0] & ~0xff00) | (lv + num) << 8;
+	h[5] = (FVMAP_SPARE + (u32)((u8 *)rows - (u8 *)area)) |
+	       (FVMAP_SPARE + (u32)(tab - (u8 *)area)) << 16;
+	h[2] += num;
+	mb();
+	sram_write(h[4], hdr + 16);
+	sram_write(h[0], hdr);
+	sram_write(h[5], hdr + 20);
+	sram_write(h[2], hdr + 8);
+	mb();
+
+	for (i = 0; i < 6; i++)
+		if (sram_read(hdr + 4 * i) != h[i])
+			break;
+	if (i == 6)
+		return lv + num;
+
+	sram_write(old[2], hdr + 8);
+	sram_write(old[5], hdr + 20);
+	sram_write(old[0], hdr);
+	sram_write(old[4], hdr + 16);
+
+	return -EIO;
+}
+/* insomniac-sram-end */
+
+/* same rows for the kernel: its copy of the table, the PLL's and the clock's */
+static int fvmap_extend(unsigned int id, const struct fvmap_extra *extra, int num)
+{
+	struct fvmap_header *map = fvmap_base;
+	struct cmucal_pll_table *pll_table;
+	struct rate_volt_header *fv, *copy;
+	struct vclk *vclk = cmucal_get_node(id);
+	struct vclk_lut *lut;
+	struct cmucal_clk *clk;
+	struct cmucal_pll *pll;
+	unsigned int *params;
+	int idx = GET_IDX(id), i, lv, top;
+	u32 mask;
+
+	if (!vclk || !vclk->lut || !vclk->list || vclk->num_list != 1 ||
+	    !IS_PLL(vclk->list[0]))
+		return -EOPNOTSUPP;
+	clk = cmucal_get_node(vclk->list[0]);
+	if (!clk)
+		return -EOPNOTSUPP;
+	pll = to_pll_clk(clk);
+	top = vclk->lut[0].params[0];
+	if (!pll->rate_table || top < 0 || top >= pll->rate_count ||
+	    vclk->num_rates != map[idx].num_of_lv)
+		return -EOPNOTSUPP;
+
+	/* the speeds have to be what the PLL makes of them, and below its end */
+	for (i = 0; i < num; i++)
+		if (26000 * extra[i].mdiv / pll->rate_table[top].pdiv != extra[i].rate ||
+		    extra[i].rate > 1200000)
+			return -ERANGE;
+
+	lut = kcalloc(vclk->num_rates + num, sizeof(*lut), GFP_KERNEL);
+	params = kcalloc(num, sizeof(*params), GFP_KERNEL);
+	pll_table = kcalloc(pll->rate_count + num, sizeof(*pll_table), GFP_KERNEL);
+	if (!lut || !params || !pll_table) {
+		lv = -ENOMEM;
+		goto err;
+	}
+
+	mask = (BIT(pll->m_width) - 1) << pll->m_shift |
+	       (BIT(pll->s_width) - 1) << pll->s_shift;
+	lv = fvmap_sram_extend(sram_fvmap_base, idx, extra, num, mask, pll->m_shift);
+	if (lv < 0)
+		goto err;
+
+	memcpy(pll_table, pll->rate_table, pll->rate_count * sizeof(*pll_table));
+	memcpy(lut + num, vclk->lut, vclk->num_rates * sizeof(*lut));
+	for (i = 0; i < num; i++) {
+		struct cmucal_pll_table *t = &pll_table[pll->rate_count + i];
+
+		*t = pll->rate_table[top];
+		t->rate = extra[i].rate * 1000;
+		t->mdiv = extra[i].mdiv;
+		t->sdiv = 0;
+		params[i] = pll->rate_count + i;
+		lut[i].rate = extra[i].rate;
+		lut[i].params = &params[i];
+	}
+	pll->rate_table = pll_table;
+	pll->rate_count += num;
+	vclk->lut = lut;
+	vclk->num_rates += num;
+	vclk->max_freq = extra[0].rate;
+
+	for (i = 0; i < 6; i++)
+		((u32 *)&map[idx])[i] = sram_read((u32 *)sram_fvmap_base + 6 * idx + i);
+	fv = sram_fvmap_base + map[idx].o_ratevolt;
+	copy = fvmap_base + map[idx].o_ratevolt;
+	for (i = 0; i < lv; i++) {
+		copy->table[i].rate = sram_read(&fv->table[i].rate);
+		copy->table[i].volt = sram_read(&fv->table[i].volt);
+		pr_info("insomniac: %s level %d: %u kHz %u uV\n", vclk->name, i,
+			copy->table[i].rate, copy->table[i].volt);
+	}
+
+	return 0;
+err:
+	kfree(lut);
+	kfree(params);
+	kfree(pll_table);
+
+	return lv;
+}
+
 /* raw copy of the table for analysis */
 ssize_t fvmap_dump(char *buf, loff_t off, size_t count)
 {
@@ -579,6 +799,7 @@ static void fvmap_copy_from_sram(void __iomem *map_base, void __iomem *sram_base
 int fvmap_init(void __iomem *sram_base)
 {
 	void __iomem *map_base;
+	int ret;
 
 	map_base = kzalloc(FVMAP_SIZE, GFP_KERNEL);
 
@@ -586,6 +807,10 @@ int fvmap_init(void __iomem *sram_base)
 	sram_fvmap_base = sram_base;
 	pr_info("%s:fvmap initialize %p\n", __func__, sram_base);
 	fvmap_copy_from_sram(map_base, sram_base);
+
+	ret = fvmap_extend(ACPM_DVFS_G3D, gpu_extra, ARRAY_SIZE(gpu_extra));
+	if (ret)
+		pr_err("insomniac: no extra GPU speeds (%d)\n", ret);
 
 	return 0;
 }
