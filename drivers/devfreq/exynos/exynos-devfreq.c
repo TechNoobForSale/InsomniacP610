@@ -34,6 +34,7 @@
 
 #include <soc/samsung/exynos-devfreq.h>
 #include <soc/samsung/ect_parser.h>
+#include <soc/samsung/insomniac.h>
 #ifdef CONFIG_EXYNOS_DVFS_MANAGER
 #include <soc/samsung/exynos-dm.h>
 #endif
@@ -1424,6 +1425,10 @@ static int exynos_devfreq_probe(struct platform_device *pdev)
 	ret = sysfs_create_group(&data->devfreq->dev.kobj, &devfreq_delay_time_attr_group);
 	if (ret)
 		dev_warn(data->dev, "failed create sysfs for devfreq data\n");
+
+	if (data->devfreq_type == DEVFREQ_MIF &&
+	    insomniac_volt_file(&data->devfreq->dev))
+		dev_warn(data->dev, "failed create sysfs for voltages\n");
 
 	data->devfreq_disabled = false;
 

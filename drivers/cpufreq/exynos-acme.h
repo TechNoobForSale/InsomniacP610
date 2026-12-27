@@ -57,6 +57,7 @@ struct exynos_cpufreq_domain {
 	struct cpufreq_frequency_table	*freq_table;
 
 	unsigned int			max_freq;
+	unsigned int			stock_max_freq;	/* limit set by Samsung */
 	unsigned int			min_freq;
 	unsigned int			boot_freq;
 	unsigned int			resume_freq;

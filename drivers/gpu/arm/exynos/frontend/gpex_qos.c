@@ -91,6 +91,20 @@ static int gpex_qos_get_table_idx(int clock)
 	return -EINVAL;
 }
 
+/* the GPU's fastest level has got another speed, it keeps its requests */
+void gpex_qos_replace_clock(int old_clock, int new_clock)
+{
+	int i;
+
+	for (i = 0; i < qos_info.qos_table_size; i++)
+		if (qos_table[i].gpu_clock == old_clock)
+			qos_table[i].gpu_clock = new_clock;
+
+	for (i = 0; i < qos_info.clqos_table_size; i++)
+		if (clqos_table[i].gpu_clock == old_clock)
+			clqos_table[i].gpu_clock = new_clock;
+}
+
 int gpex_qos_set(gpex_qos_flag flags, int val)
 {
 	if (!qos_info.is_pm_qos_init) {

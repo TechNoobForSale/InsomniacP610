@@ -108,4 +108,11 @@ int gpex_qos_set_from_clock(int clk);
  */
 int gpex_qos_set_bts_mo(int gpu_clock);
 
+/**
+ * gpex_qos_replace_clock() - rename a clock in the QOS tables
+ * @old_clock: clock in the tables
+ * @new_clock: clock that takes its place
+ */
+void gpex_qos_replace_clock(int old_clock, int new_clock);
+
 #endif /* _MALI_EXYNOS_QOS_H_ */

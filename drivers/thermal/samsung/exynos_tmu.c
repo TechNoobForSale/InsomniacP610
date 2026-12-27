@@ -61,6 +61,7 @@
 #include "soc/samsung/exynos-pmu.h"
 #endif
 #include <soc/samsung/exynos-cpuhp.h>
+#include <soc/samsung/insomniac.h>
 
 #ifdef CONFIG_SEC_PM
 #include <linux/sec_class.h>
@@ -1047,6 +1048,7 @@ static void exynos_tmu_work(struct work_struct *work)
 			struct exynos_tmu_data, irq_work);
 
 	exynos_report_trigger(data);
+	insomniac_heat_kick();
 	mutex_lock(&data->lock);
 
 	data->tmu_clear_irqs(data);
@@ -1823,6 +1825,57 @@ static int exynos_tmu_parse_ect(struct exynos_tmu_data *data)
 };
 #endif
 
+/*
+ * Insomniac: HeatGuard (drivers/soc/samsung/insomniac.c) slows the CPU and the
+ * GPU down in small steps at 100 C. Samsung's own limits stay as the second
+ * line behind it, so they move from 75-96 C to 104-111 C. The last trip point
+ * (115 C, hardware shutdown) and the first one (20 C, cold detection) are not
+ * touched. Trip points must keep rising, the sensor hardware needs that.
+ */
+static void insomniac_tmu_limits(struct exynos_tmu_data *data)
+{
+	static const int cpu_gpu[] = { 0, 104, 108, 105, 106, 107, 110, 0 };
+	static const int little[] = { 0, 104, 106, 108, 110, 112, 113, 0 };
+	struct thermal_zone_device *tz = data->tzd;
+	struct __thermal_zone *__tz = tz->devdata;
+	const int *temps;
+	int i;
+
+	if (__tz->ntrips != ARRAY_SIZE(cpu_gpu) ||
+	    __tz->trips[7].temperature != 115 * MCELSIUS) {
+		pr_err("insomniac: unexpected trip points in zone %s, left alone\n",
+			tz->type);
+		return;
+	}
+
+	if (!strcmp(tz->type, "BIG") || !strcmp(tz->type, "G3D")) {
+		if (__tz->trips[2].type != THERMAL_TRIP_PASSIVE)
+			return;
+		temps = cpu_gpu;
+	} else if (!strcmp(tz->type, "LITTLE")) {
+		temps = little;
+		/* no cap below the first limit, also for the levels above stock */
+		if (__tz->num_tbps && __tz->tbps[0].trip_id == 0)
+			__tz->tbps[0].value = 2054000;
+	} else {
+		return;
+	}
+
+	for (i = 1; i < 7; i++)
+		__tz->trips[i].temperature = temps[i] * MCELSIUS;
+
+	if (!strcmp(tz->type, "BIG")) {
+		data->limited_threshold = 107;
+		data->limited_threshold_release = 103;
+		data->hotplug_out_threshold = 111;
+		data->hotplug_in_threshold = 101;
+	}
+
+	for (i = 0; i < __tz->ntrips; i++)
+		pr_info("insomniac: zone %s trip %d: %d C\n", tz->type, i,
+			__tz->trips[i].temperature / MCELSIUS);
+}
+
 #ifdef CONFIG_MALI_DEBUG_KERNEL_SYSFS
 struct exynos_tmu_data *gpu_thermal_data;
 #endif
@@ -1888,6 +1941,7 @@ static int exynos_tmu_probe(struct platform_device *pdev)
 #if defined(CONFIG_ECT)
 	exynos_tmu_parse_ect(data);
 #endif
+	insomniac_tmu_limits(data);
 
 	data->num_probe = (readl(data->base + EXYNOS_TMU_REG_CONTROL1) >> EXYNOS_TMU_NUM_PROBE_SHIFT)
 				& EXYNOS_TMU_NUM_PROBE_MASK;

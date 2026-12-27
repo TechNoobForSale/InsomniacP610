@@ -324,6 +324,7 @@ int gpex_clock_init(struct device **dev)
 	gpex_clock_update_config_data_from_dt();
 	gpex_clock_init_time_in_state();
 	gpex_clock_sysfs_init(&clk_info);
+	gpex_insomniac_init(&clk_info);
 
 	gpex_utils_get_exynos_context()->clk_info = &clk_info;
 

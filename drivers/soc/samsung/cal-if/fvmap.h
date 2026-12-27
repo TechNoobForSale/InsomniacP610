@@ -46,6 +46,12 @@ struct dvfs_table {
 #ifdef CONFIG_ACPM_DVFS
 extern int fvmap_init(void __iomem *sram_base);
 extern int fvmap_get_voltage_table(unsigned int id, unsigned int *table);
+struct dvfs_rate_volt;
+extern int fvmap_read_rows(unsigned int id, struct dvfs_rate_volt *rows, int max);
+extern int fvmap_write_volt(unsigned int id, unsigned int rate, unsigned int uV);
+extern int fvmap_set_top_level(unsigned int id, unsigned int *rate, unsigned int uV);
+extern ssize_t fvmap_dump(char *buf, loff_t off, size_t count);
+extern unsigned int fvmap_read_pll(unsigned int id);
 #else
 static inline int fvmap_init(void __iomem *sram_base)
 {

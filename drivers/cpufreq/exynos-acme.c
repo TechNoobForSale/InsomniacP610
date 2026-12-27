@@ -341,6 +341,9 @@ static int exynos_cpufreq_driver_init(struct cpufreq_policy *policy)
 		return ret;
 	}
 
+	/* levels above the stock limit are only used once the user asks for them */
+	policy->max = policy->user_policy.max ? : domain->stock_max_freq;
+
 	policy->cur = get_freq(domain);
 	policy->cpuinfo.transition_latency = TRANSITION_LATENCY;
 	cpumask_copy(policy->cpus, &domain->cpus);
@@ -377,9 +380,13 @@ static int __exynos_cpufreq_target(struct cpufreq_policy *policy,
 		goto out;
 
 	if (domain->old != get_freq(domain)) {
-		pr_err("oops, inconsistency between domain->old:%d, real clk:%d\n",
-			domain->old, get_freq(domain));
-		BUG_ON(1);
+		/*
+		 * The power firmware did not take the last speed. Don't crash,
+		 * go on from the speed that the clock really has.
+		 */
+		pr_err_ratelimited("domain%d was set to %d, real clk:%d\n",
+			domain->id, domain->old, get_freq(domain));
+		domain->old = get_freq(domain);
 	}
 
 	/*
@@ -938,8 +945,9 @@ static __init int init_table(struct exynos_cpufreq_domain *domain)
 	domain->freq_table[index].driver_data = index;
 	domain->freq_table[index].frequency = CPUFREQ_TABLE_END;
 
+	/* the scheduler keeps its stock view of how fast these cores are */
 	init_sched_energy_table(&domain->cpus, domain->table_size, table, volt_table,
-				domain->max_freq, domain->min_freq);
+				domain->stock_max_freq, domain->min_freq);
 
 	kfree(volt_table);
 
@@ -960,7 +968,7 @@ static __init void set_boot_qos(struct exynos_cpufreq_domain *domain)
 	 * booting pm_qos is selected to smaller one
 	 * between max frequency of domain and the value defined in device tree.
 	 */
-	boot_qos = domain->max_freq;
+	boot_qos = domain->stock_max_freq;
 	if (!of_property_read_u32(dn, "pm_qos-booting", &val))
 		boot_qos = min(boot_qos, val);
 
@@ -1079,6 +1087,11 @@ static int init_constraint_table_dt(struct exynos_cpufreq_domain *domain,
 		if (freq == CPUFREQ_ENTRY_INVALID)
 			continue;
 
+		/* faster than the first row: needs at least what that row needs */
+		if (size >= 2 && freq > table[0].master_freq)
+			dm->c.freq_table[index].constraint_freq
+				= table[0].constraint_freq;
+
 		for (c_index = 0; c_index < size / 2; c_index++) {
 			/* find row same or nearby frequency */
 			if (freq <= table[c_index].master_freq)
@@ -1153,6 +1166,24 @@ static int register_dm_callback(struct exynos_cpufreq_domain *domain)
 	return register_exynos_dm_freq_scaler(domain->dm_type, dm_scaler);
 }
 
+static __init unsigned int table_max_freq(struct exynos_cpufreq_domain *domain)
+{
+	unsigned long *table;
+	unsigned int max = 0;
+	int i;
+
+	table = kcalloc(domain->table_size, sizeof(*table), GFP_KERNEL);
+	if (!table)
+		return 0;
+
+	cal_dfs_get_rate_table(domain->cal_id, table);
+	for (i = 0; i < domain->table_size; i++)
+		max = max_t(unsigned int, max, table[i]);
+	kfree(table);
+
+	return max;
+}
+
 static __init int init_domain(struct exynos_cpufreq_domain *domain,
 					struct device_node *dn)
 {
@@ -1175,6 +1206,14 @@ static __init int init_domain(struct exynos_cpufreq_domain *domain,
 		domain->max_freq = min(domain->max_freq, val);
 	if (!of_property_read_u32(dn, "min-freq", &val))
 		domain->min_freq = max(domain->min_freq, val);
+
+	/*
+	 * Insomniac: the bootloader's table has levels above this limit. Offer
+	 * all of them, but start with the stock limit: see
+	 * exynos_cpufreq_driver_init(), set_boot_qos() and init_table().
+	 */
+	domain->stock_max_freq = domain->max_freq;
+	domain->max_freq = max(domain->max_freq, table_max_freq(domain));
 
 	/* If this domain has boost freq, change max */
 	val = exynos_pstate_get_boost_freq(cpumask_first(&domain->cpus));

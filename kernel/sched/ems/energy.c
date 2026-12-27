@@ -355,6 +355,17 @@ static void show_energy_table(struct energy_table *table, int cpu)
  */
 DEFINE_PER_CPU(unsigned long, cpu_orig_scale) = SCHED_CAPACITY_SCALE;
 
+/* the energy table ends at the stock limit, cpuinfo.max_freq may be higher */
+static unsigned long energy_table_max_freq(struct cpufreq_policy *policy)
+{
+	struct energy_table *table = &per_cpu(energy_table, policy->cpu);
+
+	if (table->states && table->nr_states)
+		return table->states[table->nr_states - 1].frequency;
+
+	return policy->cpuinfo.max_freq;
+}
+
 static int sched_cpufreq_policy_callback(struct notifier_block *nb,
 					unsigned long event, void *data)
 {
@@ -371,8 +382,9 @@ static int sched_cpufreq_policy_callback(struct notifier_block *nb,
 	 * overutil condition changes accordingly, so the cpu scale is updated
 	 * whenever policy is changed.
 	 */
-	max_scale = (policy->max << SCHED_CAPACITY_SHIFT);
-	max_scale /= policy->cpuinfo.max_freq;
+	max_scale = ((unsigned long)policy->max << SCHED_CAPACITY_SHIFT);
+	max_scale /= energy_table_max_freq(policy);
+	max_scale = min_t(unsigned long, max_scale, SCHED_CAPACITY_SCALE);
 	for_each_cpu(cpu, policy->related_cpus) {
 		cpu_scale = per_cpu(cpu_orig_scale, cpu) * max_scale;
 		cpu_scale = cpu_scale >> SCHED_CAPACITY_SHIFT;

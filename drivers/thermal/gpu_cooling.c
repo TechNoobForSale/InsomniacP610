@@ -32,6 +32,7 @@
 
 #include <soc/samsung/cal-if.h>
 #include <soc/samsung/ect_parser.h>
+#include <soc/samsung/insomniac.h>
 #include "samsung/exynos_tmu.h"
 
 /**
@@ -1052,6 +1053,13 @@ static int gpu_cooling_table_init(void)
 		gpu_freq_table[count].frequency = GPU_TABLE_END;
 
 	return 0;
+}
+
+/* Insomniac: the GPU's fastest level has got another speed */
+void gpu_cooling_replace_top(unsigned int khz)
+{
+	if (gpu_freq_table && gpu_freq_table[0].frequency != GPU_TABLE_END)
+		gpu_freq_table[0].frequency = khz;
 }
 
 static int __init exynos_gpu_cooling_init(void)
