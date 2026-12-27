@@ -83,11 +83,6 @@ static gpu_dvfs_governor_info governor_info[G3D_MAX_GOVERNOR_NUM] = {
 		gpu_dvfs_governor_interactive,
 	},
 	{
-		G3D_DVFS_GOVERNOR_JOINT,
-		"Joint",
-		gpu_dvfs_governor_joint,
-	},
-	{
 		G3D_DVFS_GOVERNOR_STATIC,
 		"Static",
 		gpu_dvfs_governor_static,
@@ -96,6 +91,11 @@ static gpu_dvfs_governor_info governor_info[G3D_MAX_GOVERNOR_NUM] = {
 		G3D_DVFS_GOVERNOR_BOOSTER,
 		"Booster",
 		gpu_dvfs_governor_booster,
+	},
+	{
+		G3D_DVFS_GOVERNOR_JOINT,
+		"Joint",
+		gpu_dvfs_governor_joint,
 	},
 	{
 		G3D_DVFS_GOVERNOR_DYNAMIC,
@@ -328,19 +328,23 @@ static int gpu_dvfs_governor_static(int utilization)
 	static bool step_down = true;
 	static int count;
 
+	/*
+	 * The step can already be past a lock, because the clock is limited later.
+	 * Turn around there too, or it stays at the lock forever.
+	 */
 	if (count == G3D_GOVERNOR_STATIC_PERIOD) {
 		if (step_down) {
 			if (dvfs->step > gpex_clock_get_table_idx(gpex_clock_get_max_clock()))
 				dvfs->step--;
 			if (((gpex_clock_get_max_lock() > 0) &&
-			     (dvfs->table[dvfs->step].clock == gpex_clock_get_max_lock())) ||
+			     (dvfs->table[dvfs->step].clock >= gpex_clock_get_max_lock())) ||
 			    (dvfs->step == gpex_clock_get_table_idx(gpex_clock_get_max_clock())))
 				step_down = false;
 		} else {
 			if (dvfs->step < gpex_clock_get_table_idx(gpex_clock_get_min_clock()))
 				dvfs->step++;
 			if (((gpex_clock_get_min_lock() > 0) &&
-			     (dvfs->table[dvfs->step].clock == gpex_clock_get_min_lock())) ||
+			     (dvfs->table[dvfs->step].clock <= gpex_clock_get_min_lock())) ||
 			    (dvfs->step == gpex_clock_get_table_idx(gpex_clock_get_min_clock())))
 				step_down = true;
 		}

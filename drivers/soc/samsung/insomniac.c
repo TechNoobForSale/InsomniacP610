@@ -27,7 +27,7 @@
 
 #include "cal-if/fvmap.h"
 
-#define INSOMNIAC_VERSION	"1.0.0"
+#define INSOMNIAC_VERSION	"1.0.1"
 
 static struct kobject *insomniac_kobj;
 

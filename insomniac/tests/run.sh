@@ -18,9 +18,17 @@ W=$(mktemp -d); trap 'rm -rf $W' EXIT
 	sed -n '/insomniac-sram-begin/,/insomniac-sram-end/p' $SRC/cal-if/fvmap.c
 	cat $HERE/gpu.c
 } > $W/gpu.c
-for t in ram gpu; do
+{
+	cat $HERE/mock_gpu.h
+	for f in gpex_dvfs_internal.h gpu_dvfs_governor.h gpu_dvfs_governor.c; do
+		sed '/^#include/d' $SRC/../../gpu/arm/exynos/frontend/$f
+	done
+	cat $HERE/governors.c
+} > $W/governors.c
+for t in ram gpu governors; do
 	gcc -g -Wall -Wno-unused -fsanitize=address,undefined -o $W/$t $W/$t.c || exit 1
 done
 echo "== RAM table and the logic after the boot"; $W/ram "$DUMP" || exit 1
 echo "== GPU table"; cd $W && $W/gpu "$DUMP" || exit 1
+echo "== GPU governors"; $W/governors || exit 1
 python3 $HERE/gpu_switches.py "$DUMP" $W
