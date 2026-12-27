@@ -737,6 +737,9 @@ static int __init insomniac_init(void)
 	ret = sysfs_create_group(insomniac_kobj, &insomniac_group);
 	if (ret)
 		pr_err("insomniac: no control files (%d)\n", ret);
+	ret = insomniac_ram_init(insomniac_kobj);
+	if (ret)
+		pr_err("insomniac: no RAM control (%d)\n", ret);
 
 	mp = kobject_create_and_add("mp-cpufreq", cpufreq_global_kobject);
 	if (!mp || sysfs_create_group(mp, &mp_cpufreq_group))

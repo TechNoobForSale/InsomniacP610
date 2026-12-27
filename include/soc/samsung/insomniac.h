@@ -9,12 +9,16 @@
 #include <linux/types.h>
 
 struct device;
+struct kobject;
 
 /* drivers/soc/samsung/insomniac.c */
 extern void insomniac_heat_kick(void);
 extern ssize_t insomniac_volt_show(unsigned int cal_id, char *buf);
 extern ssize_t insomniac_volt_store(unsigned int cal_id, const char *buf, size_t count);
 extern int insomniac_volt_file(struct device *dev);
+
+/* drivers/soc/samsung/insomniac_ram.c */
+extern int insomniac_ram_init(struct kobject *kobj);
 
 /* drivers/thermal/gpu_cooling.c */
 extern void gpu_cooling_replace_top(unsigned int khz);

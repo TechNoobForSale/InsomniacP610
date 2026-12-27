@@ -44,6 +44,7 @@ struct dvfs_table {
 };
 
 #ifdef CONFIG_ACPM_DVFS
+extern void __iomem *sram_fvmap_base;
 extern int fvmap_init(void __iomem *sram_base);
 extern int fvmap_get_voltage_table(unsigned int id, unsigned int *table);
 struct dvfs_rate_volt;
