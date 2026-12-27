@@ -25,10 +25,23 @@ W=$(mktemp -d); trap 'rm -rf $W' EXIT
 	done
 	cat $HERE/governors.c
 } > $W/governors.c
-for t in ram gpu governors; do
+{
+	cat $HERE/mock_cpu.h
+	for f in 'static bool static_governor' 'static unsigned int index_to_freq' \
+		'static unsigned int apply_pm_qos' 'static int update_freq' \
+		'static int __exynos_cpufreq_target' 'static int exynos_cpufreq_target' \
+		'static void force_freq' 'static void unforce_freq' '#define SUSPEND_TRIES' \
+		'static int __exynos_cpufreq_suspend' 'static int __exynos_cpufreq_resume'; do
+		awk -v f="$f" 'index($0,f)==1{p=1} p{print} p&&(/^}/||/^#define/){exit}' \
+			$SRC/../../cpufreq/exynos-acme.c
+	done
+	cat $HERE/cpu_restart.c
+} > $W/cpu_restart.c
+for t in ram gpu governors cpu_restart; do
 	gcc -g -Wall -Wno-unused -fsanitize=address,undefined -o $W/$t $W/$t.c || exit 1
 done
 echo "== RAM table and the logic after the boot"; $W/ram "$DUMP" || exit 1
 echo "== GPU table"; cd $W && $W/gpu "$DUMP" || exit 1
 echo "== GPU governors"; $W/governors || exit 1
+echo "== CPU clocks before a restart and sleep"; $W/cpu_restart || exit 1
 python3 $HERE/gpu_switches.py "$DUMP" $W

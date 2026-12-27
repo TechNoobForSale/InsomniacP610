@@ -475,9 +475,66 @@ static int exynos_cpufreq_target(struct cpufreq_policy *policy,
 				min(policy_max, pm_qos_max), &freq);
 }
 
+/*
+ * Slows the domain down to @freq, also when a fixed governor (performance) or
+ * the user's minimum speed holds it up. update_freq() does nothing then.
+ */
+static void force_freq(struct exynos_cpufreq_domain *domain, unsigned int freq)
+{
+	struct cpufreq_policy *policy;
+	struct cpumask mask;
+	unsigned int min;
+
+	cpumask_and(&mask, &domain->cpus, cpu_online_mask);
+	if (cpumask_empty(&mask))
+		return;
+	policy = cpufreq_cpu_get(cpumask_first(&mask));
+	if (!policy)
+		return;
+
+	down_write(&policy->rwsem);
+	min = policy->min;
+	if (static_governor(policy) || min > freq)
+		domain->held_freq = max(domain->held_freq, domain->old);
+	policy->min = min(min, freq);
+	exynos_cpufreq_target(policy, freq, CPUFREQ_RELATION_H);
+	policy->min = min;
+	up_write(&policy->rwsem);
+
+	cpufreq_cpu_put(policy);
+}
+
+/*
+ * Back to the speed that the governor or the minimum asked for. They don't ask
+ * again on their own when the sleep was called off early.
+ */
+static void unforce_freq(struct exynos_cpufreq_domain *domain)
+{
+	struct cpufreq_policy *policy;
+	struct cpumask mask;
+	unsigned int freq = domain->held_freq;
+
+	domain->held_freq = 0;
+	cpumask_and(&mask, &domain->cpus, cpu_online_mask);
+	if (!freq || cpumask_empty(&mask))
+		return;
+	policy = cpufreq_cpu_get(cpumask_first(&mask));
+	if (!policy)
+		return;
+
+	down_write(&policy->rwsem);
+	exynos_cpufreq_target(policy, freq, CPUFREQ_RELATION_H);
+	up_write(&policy->rwsem);
+
+	cpufreq_cpu_put(policy);
+}
+
+#define SUSPEND_TRIES	10
+
 static int __exynos_cpufreq_suspend(struct exynos_cpufreq_domain *domain)
 {
 	unsigned int freq;
+	int i;
 
 	if (!domain)
 		return -EINVAL;
@@ -491,13 +548,19 @@ static int __exynos_cpufreq_suspend(struct exynos_cpufreq_domain *domain)
 	pm_qos_update_request(&domain->min_qos_req, freq);
 	pm_qos_update_request(&domain->max_qos_req, freq);
 
-	/* To sync current freq with resume freq, check until they become same */
+	/*
+	 * To sync current freq with resume freq, check until they become same.
+	 * Never wait forever: that froze the restart.
+	 */
 	mutex_lock(&domain->lock);
-	while (domain->old > freq) {
+	for (i = 0; i < SUSPEND_TRIES && domain->old > freq; i++) {
 		mutex_unlock(&domain->lock);
-		update_freq(domain, freq);
+		force_freq(domain, freq);
 		mutex_lock(&domain->lock);
 	}
+	if (domain->old > freq)
+		pr_warn("domain%d stays at %u kHz instead of %u\n",
+			domain->id, domain->old, freq);
 
 	/*
 	 * Although cpufreq governor is stopped in cpufreq_suspend(),
@@ -527,6 +590,7 @@ static int __exynos_cpufreq_resume(struct exynos_cpufreq_domain *domain)
 
 	pm_qos_update_request(&domain->min_qos_req, domain->min_freq);
 	pm_qos_update_request(&domain->max_qos_req, domain->max_freq);
+	unforce_freq(domain);
 
 	return 0;
 }
