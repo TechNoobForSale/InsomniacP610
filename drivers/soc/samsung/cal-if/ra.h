@@ -98,6 +98,7 @@ extern int ra_set_list_disable(unsigned int *list, unsigned int num_list);
 extern struct cmucal_clk *ra_get_parent(unsigned int id);
 extern unsigned int ra_recalc_rate(unsigned int id);
 extern unsigned int ra_get_value(unsigned int id);
+extern int ra_is_pll_enabled(struct cmucal_clk *clk);
 extern int ra_set_value(unsigned int id, unsigned int params);
 extern int ra_set_rate(unsigned int id, unsigned int rate);
 extern int ra_set_enable(unsigned int id, unsigned int params);

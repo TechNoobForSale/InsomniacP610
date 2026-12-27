@@ -689,18 +689,39 @@ ssize_t fvmap_dump(char *buf, loff_t off, size_t count)
 	return count;
 }
 
-/* frequency that the PLL behind a clock is set to right now, in kHz */
+/*
+ * Frequency that the PLL behind a clock is set to right now, in kHz. This
+ * doesn't use ra_recalc_rate(): that counts in Hz with 32 bits, and the PLL of
+ * the RAM can run faster than 4.29 GHz.
+ */
 unsigned int fvmap_read_pll(unsigned int id)
 {
 	struct vclk *vclk = cmucal_get_node(id);
+	unsigned int con0, m, p, s;
+	struct cmucal_clk *clk;
+	struct cmucal_pll *pll;
 	int i;
 
 	if (!vclk || !vclk->list)
 		return 0;
 
-	for (i = 0; i < vclk->num_list; i++)
-		if (vclk->list[i] != EMPTY_CLK_ID && IS_PLL(vclk->list[i]))
+	for (i = 0; i < vclk->num_list; i++) {
+		if (vclk->list[i] == EMPTY_CLK_ID || !IS_PLL(vclk->list[i]))
+			continue;
+
+		clk = cmucal_get_node(vclk->list[i]);
+		if (!clk || !clk->pll_con0)
+			return 0;
+		pll = to_pll_clk(clk);
+		if (!is_normal_pll(pll) || !ra_is_pll_enabled(clk))
 			return ra_recalc_rate(vclk->list[i]) / 1000;
+
+		con0 = readl(clk->pll_con0);
+		m = (con0 >> pll->m_shift) & (BIT(pll->m_width) - 1);
+		p = (con0 >> pll->p_shift) & (BIT(pll->p_width) - 1);
+		s = (con0 >> pll->s_shift) & (BIT(pll->s_width) - 1);
+		return p ? 26000 * m / (p << s) : 0;
+	}
 
 	return 0;
 }

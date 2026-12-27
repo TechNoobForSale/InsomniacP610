@@ -74,7 +74,7 @@ static struct cmucal_pll_table *get_pll_table(struct cmucal_pll *pll_clk,
 	return NULL;
 }
 
-static int ra_is_pll_enabled(struct cmucal_clk *clk)
+int ra_is_pll_enabled(struct cmucal_clk *clk)
 {
 	return get_bit(clk->pll_con0, clk->e_shift);
 }
