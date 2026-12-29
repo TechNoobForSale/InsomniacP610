@@ -46,6 +46,7 @@ RAM 2249 MHz at 800 mV, GPU 1053 MHz, big cores held at 2080 MHz. The two settin
 
 * **Writes gain most**, because they filled the road: 96 % of it at 800 MHz, 90 % at 936.
 * **All eight cores together hardly gain.** They already reach 82 to 87 % of the 17.99 GB/s that 2249 MHz can give. There the RAM is the limit again.
+* **3DMark Wild Life doesn't notice**: 908 points with the RAM at 2249 and the roads at 936 MHz, 901 with everything at stock, both at GPU 1053 MHz. That is the margin of error. This GPU is limited by its three cores there. The run finished without a problem.
 * The GPU's copy doesn't care about the road. What holds it back isn't known.
 
 [`roadbw.sh`](../tools/roadbw.sh) repeats this measurement on your device.

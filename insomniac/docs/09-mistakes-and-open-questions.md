@@ -28,7 +28,7 @@ Written down so that nobody has to make them again.
 * Whether the power chip follows each voltage table exactly (`voltcheck.sh` is there for it).
 * 2249 MHz at 800 mV works in first use. Hours and days are open, and so is the lowest voltage that works.
 * The RAM overclock over long deep sleep. The logic is tested on a PC only.
-* The roads at 936 MHz: a long 3D load, idle with the screen off, and many deep sleeps. The measurement ran for minutes, not hours.
+* The roads at 936 MHz: hours of 3D load, idle with the screen off, and many deep sleeps. The measurement and one run of 3DMark Wild Life passed, which are minutes, not hours.
 * The roads above 936 MHz. The clock generator could give 1196.
 * The SM-P615, and any other device or bootloader version.
 * Battery life with any of this.
