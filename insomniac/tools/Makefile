@@ -10,5 +10,10 @@ all: $(PROGS)
 %: %.c
 	$(CC) $(CFLAGS) -o $@ $<
 
+# uses the GPU: needs the Android NDK
+roadbw: roadbw.c
+	$(NDK)/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang \
+		-O2 -Wall -s -o $@ $< -lEGL -lGLESv3
+
 clean:
-	rm -f $(PROGS)
+	rm -f $(PROGS) roadbw

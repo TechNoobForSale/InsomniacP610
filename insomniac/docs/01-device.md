@@ -31,4 +31,5 @@ Read from the power firmware's table on **one** tablet. The voltages depend on h
 
 * "RAM voltage" is the supply of the memory **controller** and its PHY (`vdd_mif`). The RAM chips have supplies of their own (`vdd2_mem`, 1100 mV), which this project doesn't touch.
 * The RAM bus is 32 bits wide in effect: 2093 MHz × 2 × 4 bytes = 16.7 GB/s at most. The best read test reached 14.7 GB/s at stock, 88 % of that.
-* The internal bus (INT) has 667, 533, 400, 200 and 100 MHz.
+* The CPU and the GPU reach the RAM on roads of their own, each 16 bytes wide and at 800 MHz in stock: 12.8 GB/s. [More](10-roads-to-the-ram.md)
+* INT has 667, 533, 400, 200 and 100 MHz. It feeds the storage, the 2D engine, the scaler and the video codec, not the way from the CPU to the RAM.

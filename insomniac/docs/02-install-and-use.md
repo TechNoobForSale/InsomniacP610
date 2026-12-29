@@ -26,6 +26,7 @@ If it doesn't boot: hold **Volume Down + Power** until the screen goes black, th
 | CPU | starts at 2314 / 1742 MHz, Samsung's limits |
 | GPU | starts at 1053 MHz, Samsung's limit |
 | RAM | starts at 2093 MHz. 90 seconds after the kernel's start it goes to **2249 MHz at 831.25 mV** |
+| Roads to the RAM | 800 MHz, and 95 seconds after the start 936 MHz, also not after a crash. [More](10-roads-to-the-ram.md) |
 | After a crash | the RAM stays at stock until the next ordinary restart |
 | Deep sleep | the RAM goes to stock before, and back to its fast speed after |
 | HeatGuard | on, 100 °C |
@@ -78,6 +79,10 @@ top 2249000 kHz 800000 uV +0, running at 2249000 kHz now (stock 2093000 kHz 7562
 
 [`rambw.sh`](../tools/rambw.sh) goes further and measures how much faster the RAM really is.
 
+## Roads to the RAM
+
+The kernel sets them to 936 MHz by itself, 95 seconds after the start. hKtweaks doesn't show them. To look at them or switch them off, use a root shell, see [10](10-roads-to-the-ram.md#your-own-setting).
+
 ## All control files
 
 | File | |
@@ -85,6 +90,8 @@ top 2249000 kHz 800000 uV +0, running at 2249000 kHz now (stock 2093000 kHz 7562
 | `/sys/kernel/insomniac/version` | |
 | `/sys/kernel/insomniac/ram_top` | the RAM's fastest speed now: `<MHz> <mV> [extra read latency 0-4]` or `stock` |
 | `/sys/kernel/insomniac/ram_boot` | what the kernel sets 90 s after the start, same words. Shows if it was applied, or skipped after a crash |
+| `/sys/kernel/insomniac/road` | clock of the CPU's and the GPU's [road to the RAM](10-roads-to-the-ram.md): `<MHz> [mV]` or `stock` |
+| `/sys/kernel/insomniac/road_boot` | what the kernel sets 95 s after the start, same words |
 | `/sys/kernel/insomniac/clocks` | real clocks of both CPU clusters, GPU and RAM, measured when you read it |
 | `/sys/kernel/insomniac/heat` | temperatures, highest values, HeatGuard's present limits. Write anything to start over |
 | `/sys/kernel/insomniac/heat_limit` | HeatGuard's limit, 60 to 103 °C |

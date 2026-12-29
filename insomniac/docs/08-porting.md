@@ -43,6 +43,7 @@ python3 -I insomniac/analysis/tim.py ect.bin acpm.bin
 | first PLL word | `0x01e30300`, 2093 MHz | another fastest speed: change `STOCK_M`, `STOCK_KHZ`, and check the formulas again |
 | RAM timing directory | `0x130f0`: `0xac2`, `0x1a0`, 18, 11 | search the dump for the ECT's timing words. `tim.py` shows where they are |
 | PHY's word | `0x13548`, top 12 bits = MHz | find it, to be sure that you **don't** write to it |
+| roads to the RAM | row at `0x12568`, `PLL_MMC` settings at `0x12540`, INT's 533 MHz row at `0x1266c` | read [10](10-roads-to-the-ram.md). `road_known()` in `insomniac_road.c` refuses anything else |
 | unused space for GPU rows | zeros from `0x139c0` to `0x13bff` | find another free place, or replace the slowest rows |
 | GPU table | 11 rows, one PLL, nothing else | see below |
 
@@ -68,7 +69,7 @@ These files are the whole change. Take the commits after the first one, `git for
 
 | | |
 |---|---|
-| `drivers/soc/samsung/insomniac.c`, `insomniac_ram.c`, `include/soc/samsung/insomniac.h` | new files: voltages, HeatGuard, control files, RAM |
+| `drivers/soc/samsung/insomniac.c`, `insomniac_ram.c`, `insomniac_road.c`, `include/soc/samsung/insomniac.h` | new files: voltages, HeatGuard, control files, RAM, roads to the RAM |
 | `drivers/soc/samsung/cal-if/fvmap.c`, `fvmap.h`, `ra.c`, `ra.h` | reading and writing the firmware's table, GPU rows |
 | `drivers/cpufreq/exynos-acme.c`, `exynos-acme.h`, `kernel/sched/ems/energy.c` | CPU steps |
 | `drivers/gpu/arm/exynos/` | GPU steps, limits, measurement |
@@ -82,7 +83,7 @@ Choose for your device:
 * **GPU voltages** (`gpu_extra[]` in `fvmap.c`): continue your own table's slope. 1200 MHz is the PLL's end.
 * **CPU limits**: `exynos-acme.c` takes the stock limit from your device tree. `insomniac_tmu_limits()` in `exynos_tmu.c` has the 2054 MHz of the small cores in it.
 * **HeatGuard's limit.** 100 °C is a choice for a tablet with a big metal back. Begin lower on a phone (`HEAT_LIMIT`).
-* **`BOOT_M` and `BOOT_UV`** in `insomniac_ram.c`: set `BOOT_M` to `STOCK_M` until your own climb is done, so that nothing happens after the start.
+* **`BOOT_M` and `BOOT_UV`** in `insomniac_ram.c`: set `BOOT_M` to `STOCK_M` until your own climb is done, so that nothing happens after the start. The same goes for `BOOT_MHZ` in `insomniac_road.c`: `STOCK_MHZ` first.
 
 **What the code does by itself:** if the RAM table isn't the analysed one, `ram_top` and `ram_boot` don't appear, and `dmesg | grep insomniac` says `unknown RAM table` with the values it found. If the GPU's table looks different, the GPU keeps its stock steps. So a wrong guess costs a feature, not the device. This can't catch everything. A table that *looks* the same with other RAM chips would pass.
 

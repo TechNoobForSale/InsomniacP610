@@ -47,7 +47,7 @@ All offsets count from the start of the speed table. The first entries of the me
 
 * **A PLL word** is `M << 16 | P << 8 | S`. Clock = 26 MHz × M / P / 2^S.
 * The firmware looks for the first row whose rate is not higher than the request. So rows can be replaced or added freely, as long as they stay sorted.
-* **RAM:** PLL word of the fastest speed at `0x1250c` (stock `0x01e30300`: M 483, P 3, S 0), rate at `0x125cc`, voltage at `0x125d0`. The RAM runs at **half** the PLL's clock: 26 × 483 / 3 / 2 = 2093 MHz.
+* **RAM:** PLL word of the fastest speed at `0x1250c` (stock `0x01e30300`: M 483, P 3, S 0), rate at `0x125cc`, voltage at `0x125d0`. The RAM runs at **half** the PLL's clock: 26 × 483 / 3 / 2 = 2093 MHz. The level table (`0x12568`, ten bytes per speed) also has the clocks of the CPU's and the GPU's [roads to the RAM](10-roads-to-the-ram.md#how-it-works).
 * **GPU:** 11 rows, header at `0x12460`. The next clock's data follows directly, so there is no room to add rows in place.
 
 ## RAM timing tables

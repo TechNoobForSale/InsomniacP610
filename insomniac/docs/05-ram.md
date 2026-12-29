@@ -90,7 +90,8 @@ The voltages were chosen on the safe side, not searched for. 2249 MHz also start
 * **Copying gets the whole 7.5 % of the clock.** This is the best proof that it is real: a changed name can't move more bytes.
 * The delay hardly changes, because most of it is nanoseconds inside the RAM chips and the way through the chip.
 * 3DMark Wild Life doesn't get faster (within the margin of error of 1008 points). It is limited by the GPU cores.
-* Forcing the internal bus to its highest speed changed nothing for the CPU.
+* These numbers are from version 0.2, with the CPU's and the GPU's roads to the RAM still at 800 MHz. Since 1.1.0 they run at 936, which brings more on top: [10](10-roads-to-the-ram.md).
+* Forcing INT to its highest speed changed nothing for the CPU. It isn't on the CPU's way to the RAM.
 
 ## In the kernel
 
