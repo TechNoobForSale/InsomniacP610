@@ -66,9 +66,9 @@ int main(int argc, char **argv)
 	boot_fn(NULL);
 	ok("a write to ram_top before the timer cancels it", boot_state == BOOT_OFF && is_stock());
 	reset_reason = RR_D;
-	good = last_run_crashed();
+	good = insomniac_last_run_crashed();
 	reset_reason = RR_R;
-	ok("a watchdog reset counts as a crash, a restart doesn't", good && !last_run_crashed());
+	ok("a watchdog reset counts as a crash, a restart doesn't", good && !insomniac_last_run_crashed());
 
 	return failed != 0;
 }

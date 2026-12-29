@@ -27,7 +27,7 @@
 
 #include "cal-if/fvmap.h"
 
-#define INSOMNIAC_VERSION	"1.0.2"
+#define INSOMNIAC_VERSION	"1.1.0"
 
 static struct kobject *insomniac_kobj;
 
@@ -740,6 +740,9 @@ static int __init insomniac_init(void)
 	ret = insomniac_ram_init(insomniac_kobj);
 	if (ret)
 		pr_err("insomniac: no RAM control (%d)\n", ret);
+	ret = insomniac_road_init(insomniac_kobj);
+	if (ret)
+		pr_err("insomniac: no road control (%d)\n", ret);
 
 	mp = kobject_create_and_add("mp-cpufreq", cpufreq_global_kobject);
 	if (!mp || sysfs_create_group(mp, &mp_cpufreq_group))

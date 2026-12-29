@@ -43,7 +43,7 @@ struct notifier_block { int (*notifier_call)(struct notifier_block *, unsigned l
 enum { RR_S = 1, RR_W, RR_D, RR_K, RR_M, RR_P, RR_R, RR_B, RR_N, RR_T, RR_C };
 enum { NOTIFY_OK, NOTIFY_BAD };
 enum { PM_SUSPEND_PREPARE = 3, PM_POST_SUSPEND };
-enum { ACPM_DVFS_MIF };
+enum { ACPM_DVFS_MIF, ACPM_DVFS_INT };
 
 static unsigned int reset_reason = RR_R;
 static int scheduled = -1;

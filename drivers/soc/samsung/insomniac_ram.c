@@ -269,7 +269,7 @@ out:
 }
 
 /* did the last run end by itself: panic, watchdog, held keys, lost power? */
-static bool __init last_run_crashed(void)
+bool __init insomniac_last_run_crashed(void)
 {
 	switch (reset_reason) {
 	case RR_S:
@@ -400,7 +400,7 @@ int __init insomniac_ram_init(struct kobject *kobj)
 				PM_QOS_BUS_THROUGHPUT_MAX_DEFAULT_VALUE);
 	register_pm_notifier(&ram_pm_nb);
 
-	if (last_run_crashed())
+	if (insomniac_last_run_crashed())
 		boot_state = BOOT_CRASHED;
 	else
 		schedule_delayed_work(&boot_work, BOOT_WAIT * HZ);

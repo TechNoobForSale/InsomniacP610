@@ -19,6 +19,10 @@ extern int insomniac_volt_file(struct device *dev);
 
 /* drivers/soc/samsung/insomniac_ram.c */
 extern int insomniac_ram_init(struct kobject *kobj);
+extern bool insomniac_last_run_crashed(void);
+
+/* drivers/soc/samsung/insomniac_road.c */
+extern int insomniac_road_init(struct kobject *kobj);
 
 /* drivers/thermal/gpu_cooling.c */
 extern void gpu_cooling_replace_top(unsigned int khz);

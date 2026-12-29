@@ -11,6 +11,11 @@ W=$(mktemp -d); trap 'rm -rf $W' EXIT
 	cat $HERE/ram.c
 } > $W/ram.c
 {
+	cat $HERE/mock.h $HERE/mock_road.h
+	awk '/^#define FVMAP\t/{p=1} /^int __init insomniac_road_init/{p=0} p' $SRC/insomniac_road.c
+	cat $HERE/road.c
+} > $W/road.c
+{
 	echo '#define GPU_TEST'
 	cat $HERE/mock.h
 	sed -n '/^#define FVMAP_SPARE\t/,/^static const struct fvmap_extra gpu_extra/p' $SRC/cal-if/fvmap.c
@@ -37,10 +42,13 @@ W=$(mktemp -d); trap 'rm -rf $W' EXIT
 	done
 	cat $HERE/cpu_restart.c
 } > $W/cpu_restart.c
-for t in ram gpu governors cpu_restart; do
+for t in ram road gpu governors cpu_restart; do
 	gcc -g -Wall -Wno-unused -fsanitize=address,undefined -o $W/$t $W/$t.c || exit 1
 done
 echo "== RAM table and the logic after the boot"; $W/ram "$DUMP" || exit 1
+mkdir $W/roads
+echo "== Roads to the RAM"; $W/road "$DUMP" $W/roads || exit 1
+python3 $HERE/road_switches.py "$DUMP" $W/roads || exit 1
 echo "== GPU table"; cd $W && $W/gpu "$DUMP" || exit 1
 echo "== GPU governors"; $W/governors || exit 1
 echo "== CPU clocks before a restart and sleep"; $W/cpu_restart || exit 1
